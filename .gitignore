@@ -22,3 +22,18 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Large generated ML datasets/features
+datasets/alphabet/csv_ISL/*.csv
+ml/features/*.npz
+ml/features/live_debug_features.npy
+
+# Large trained models
+ml/models/**/*.joblib
+
+# Keep the MediaPipe hand landmark model
+!ml/models/mediapipe/hand_landmarker.task

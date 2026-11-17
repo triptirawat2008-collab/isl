@@ -19,8 +19,9 @@ export default function App() {
 
   // Core ML recognition state manager
   const recognition = useRecognition({
-    isCameraActive: webcam.status === 'active',
-  });
+  isCameraActive: webcam.status === 'active',
+  videoRef: webcam.videoRef,
+ });
 
   const handleNavigate = (view) => {
     setActiveView(view);

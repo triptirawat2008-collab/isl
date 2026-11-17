@@ -1,0 +1,50 @@
+FINAL LANDMARK RANDOM FOREST TEST RESULTS
+==================================================
+
+Total test images: 5200
+Successfully detected: 4630
+Failed/no hand: 570
+Detection coverage: 0.8904
+Correct classifications: 4288
+
+CLASSIFIER METRICS (DETECTED IMAGES ONLY)
+Accuracy: 0.9261
+Macro Precision: 0.9372
+Macro Recall: 0.9210
+Macro F1: 0.9188
+
+End-to-end accuracy: 0.8246
+
+CLASSIFICATION REPORT
+              precision    recall  f1-score   support
+
+           A       1.00      1.00      1.00       195
+           B       0.74      1.00      0.85       151
+           C       0.99      0.99      0.99       162
+           D       0.99      1.00      1.00       150
+           E       0.98      1.00      0.99       190
+           F       0.80      1.00      0.89       192
+           G       0.92      1.00      0.96       177
+           H       0.98      1.00      0.99       200
+           I       1.00      1.00      1.00       174
+           J       0.99      1.00      0.99       189
+           K       1.00      1.00      1.00       199
+           L       0.96      1.00      0.98       190
+           M       0.98      0.93      0.96       198
+           N       0.90      0.98      0.93       176
+           O       0.87      0.99      0.92       137
+           P       0.98      1.00      0.99       174
+           Q       1.00      0.72      0.83       187
+           R       1.00      1.00      1.00       200
+           S       1.00      0.66      0.80       151
+           T       0.70      1.00      0.82       200
+           U       0.81      1.00      0.89       158
+           V       1.00      0.67      0.80       151
+           W       0.80      0.78      0.79       179
+           X       1.00      0.75      0.86       199
+           Y       0.98      1.00      0.99       200
+           Z       0.97      0.48      0.64       151
+
+    accuracy                           0.93      4630
+   macro avg       0.94      0.92      0.92      4630
+weighted avg       0.94      0.93      0.92      4630

@@ -1,0 +1,11 @@
+Metric,Value
+Total test images,5200
+Successfully detected,4630
+Failed/no hand,570
+Detection coverage,0.8903846153846153
+Correct classifications,4288
+Classifier accuracy,0.926133909287257
+Macro precision,0.9372359510516801
+Macro recall,0.9209874807311067
+Macro F1,0.918818230238252
+End-to-end accuracy,0.8246153846153846
