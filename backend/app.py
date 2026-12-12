@@ -23,7 +23,15 @@ MODEL_PATH = (
     ROOT_DIR
     / "ml"
     / "models"
-    / "random_forest_landmarks_optimized.joblib"
+    / "landmarks"
+    / "random_forest.joblib"
+)
+
+NORMALIZED_MODEL_PATH = (
+    ROOT_DIR
+    / "ml"
+    / "experiments"
+    / "random_forest_normalized.joblib"
 )
 
 LANDMARKER_PATH = (
@@ -44,6 +52,7 @@ NUM_HANDS = 2
 # ==========================================================
 
 classifier = None
+normalized_classifier = None
 landmarker = None
 
 
@@ -52,7 +61,7 @@ landmarker = None
 # ==========================================================
 
 def load_models():
-    global classifier, landmarker
+    global classifier, normalized_classifier, landmarker
 
     print("\n========== LOADING SAMVAAD MODELS ==========")
 
@@ -67,6 +76,26 @@ def load_models():
         )
 
     classifier = joblib.load(MODEL_PATH)
+
+    if not NORMALIZED_MODEL_PATH.exists():
+        raise FileNotFoundError(
+            f"Normalized experimental model not found: "
+            f"{NORMALIZED_MODEL_PATH}"
+        )
+
+    normalized_classifier = joblib.load(
+        NORMALIZED_MODEL_PATH
+    )
+
+    print(
+        "Normalized experimental classifier:",
+        type(normalized_classifier).__name__
+    )
+
+    print(
+        "Normalized model features:",
+        normalized_classifier.n_features_in_
+    )
 
     BaseOptions = mp.tasks.BaseOptions
     HandLandmarker = mp.tasks.vision.HandLandmarker
@@ -317,17 +346,70 @@ def extract_features(
 
 
 # ==========================================================
+# LIVE LANDMARK NORMALIZATION
+# ==========================================================
+
+def normalize_live_features(features, image_shape):
+    """
+    Applies exactly the same normalization used
+    by compare_normalized_landmarks.py.
+    """
+
+    result = features.reshape(2, 21, 3).copy()
+
+    height, width = image_shape[:2]
+    aspect = width / height
+
+    active = []
+
+    for hand in result:
+        if np.any(hand[:, :2] != 0):
+            hand[:, 0] *= aspect
+            hand[:, 2] *= aspect
+            active.append(hand)
+
+    if not active:
+        return features.copy()
+
+    all_points = np.concatenate(active, axis=0)
+
+    min_x = all_points[:, 0].min()
+    max_x = all_points[:, 0].max()
+    min_y = all_points[:, 1].min()
+    max_y = all_points[:, 1].max()
+
+    scale = max(
+        max_x - min_x,
+        max_y - min_y
+    )
+
+    if scale < 1e-8:
+        return features.copy()
+
+    for hand in result:
+        if np.any(hand[:, :2] != 0):
+            hand[:, 0] = (hand[:, 0] - min_x) / scale
+            hand[:, 1] = (hand[:, 1] - min_y) / scale
+            hand[:, 2] /= scale
+
+    return result.reshape(126).astype(np.float32)
+
+
+# ==========================================================
 # PREDICTION
 # ==========================================================
 
-def predict_letter(features):
+def predict_letter(features, selected_classifier=None):
+
+    if selected_classifier is None:
+        selected_classifier = classifier
 
     feature_batch = (
         features.reshape(1, -1)
     )
 
     probabilities = (
-        classifier
+        selected_classifier
         .predict_proba(
             feature_batch
         )[0]
@@ -340,7 +422,7 @@ def predict_letter(features):
     )
 
     letter = str(
-        classifier
+        selected_classifier
         .classes_[best_index]
     )
 
@@ -362,7 +444,7 @@ def predict_letter(features):
 
         top_predictions.append({
             "letter": str(
-                classifier
+                selected_classifier
                 .classes_[index]
             ),
             "confidence": float(
@@ -467,6 +549,17 @@ async def recognize_websocket(
                         frame_data
                     )
                 )
+                # TEMPORARY DEBUG: SAVE LIVE FRAME
+                debug_frame_path = ROOT_DIR / "debug_live_frame.jpg"
+                cv2.imwrite(
+                    str(debug_frame_path),
+                    image
+                )
+                print(
+                    "DEBUG FRAME SAVED:",
+                    debug_frame_path
+                )
+
 
                 print(
                     f"Frame #{frame_count}: "
@@ -523,6 +616,21 @@ async def recognize_websocket(
                     )
                 )
 
+                # TEMPORARY DEBUG: CHECK HAND DETECTION
+                print(
+                    "Detected hands:",
+                    len(detection_result.hand_landmarks)
+                )
+
+                for i, categories in enumerate(
+                    detection_result.handedness
+                ):
+                    if categories:
+                        print(
+                            f"Hand {i}: "
+                            f"{categories[0].category_name} | "
+                            f"Score: {categories[0].score:.3f}"
+                        )
                 (
                     features,
                     detected_hand_count,
@@ -530,6 +638,29 @@ async def recognize_websocket(
                     image,
                     detection_result
                 )
+                # TEMPORARY DEBUG: FEATURE SLOT CHECK
+                print(
+                    "Left-hand slot (0-62):",
+                    np.count_nonzero(features[:63]),
+                    "non-zero values"
+                )
+
+                print(
+                    "Right-hand slot (63-125):",
+                    np.count_nonzero(features[63:]),
+                    "non-zero values"
+                )
+
+                print(
+                    "Left slot norm:",
+                    round(float(np.linalg.norm(features[:63])), 4)
+                )
+
+                print(
+                    "Right slot norm:",
+                    round(float(np.linalg.norm(features[63:])), 4)
+                )
+
 
                 processing_ms = (
                     time.perf_counter()
@@ -570,6 +701,75 @@ async def recognize_websocket(
                     top_predictions,
                 ) = predict_letter(
                     features
+                )
+
+                # EXPERIMENTAL NORMALIZED MODEL
+                normalized_features = normalize_live_features(
+                    features,
+                    image.shape
+                )
+
+                # ONE-TIME LIVE FEATURE CAPTURE
+                debug_features_path = (
+                    ROOT_DIR / "debug_live_features.npz"
+                )
+                debug_frame_path = (
+                    ROOT_DIR / "debug_live_capture.jpg"
+                )
+
+                if not debug_features_path.exists():
+                    image_saved = cv2.imwrite(
+                        str(debug_frame_path),
+                        image
+                    )
+
+                    np.savez_compressed(
+                        debug_features_path,
+                        raw_features=features.copy(),
+                        normalized_features=normalized_features.copy(),
+                        image_height=image.shape[0],
+                        image_width=image.shape[1],
+                        detected_hand_count=detected_hand_count,
+                        capture_image_saved=image_saved,
+                    )
+
+                    print(
+                        "LIVE FEATURES SAVED:",
+                        debug_features_path
+                    )
+                    print(
+                        "MATCHING FRAME SAVED:",
+                        debug_frame_path,
+                        "| Success:",
+                        image_saved
+                    )
+
+                (
+                    normalized_letter,
+                    normalized_confidence,
+                    normalized_top_predictions,
+                ) = predict_letter(
+                    normalized_features,
+                    normalized_classifier
+                )
+
+                print(
+                    f"NORMALIZED MODEL: "
+                    f"{normalized_letter} "
+                    f"({normalized_confidence:.2f}) | "
+                    +
+                    " | ".join(
+                        f"{p['letter']}="
+                        f"{p['confidence']:.2f}"
+                        for p in normalized_top_predictions
+                    )
+                )
+
+                print(
+                    f"MODEL COMPARISON: "
+                    f"Original={letter} ({confidence:.2f}) | "
+                    f"Normalized={normalized_letter} "
+                    f"({normalized_confidence:.2f})"
                 )
 
                 prediction_count += 1

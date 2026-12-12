@@ -113,13 +113,13 @@ export default function TranslationStudio({
   });
 
   const displayText =
-    translationText ||
-    (currentSign
-      ? currentSign.text
-      : '');
+    translationText || '';
+
+  const liveLetter =
+    currentSign?.text || '';
 
   const hasContent =
-    Boolean(displayText);
+    Boolean(displayText || liveLetter);
 
   /*
    * ---------------------------------------------------------
@@ -665,9 +665,27 @@ export default function TranslationStudio({
               {hasContent ? (
                 <div className="space-y-1.5">
 
+                  {liveLetter && (
+                    <div className="text-xs text-[#87966A] font-semibold tracking-wider">
+                      LIVE PREDICTION
+                    </div>
+                  )}
+
                   <p className="text-[#FAF9F4] text-lg sm:text-xl md:text-2xl font-medium tracking-normal leading-relaxed drop-shadow-md break-words">
-                    {displayText}
+                    {liveLetter || displayText}
                   </p>
+
+                  {liveLetter && (
+                    <p className="text-xs text-[#FAF9F4]/60">
+                      Confidence: {Math.round((currentSign?.confidence || 0) * 100)}%
+                    </p>
+                  )}
+
+                  {displayText && (
+                    <p className="text-xs text-[#FAF9F4]/50">
+                      Committed text: {displayText}
+                    </p>
+                  )}
 
                   <div className="flex items-center justify-center space-x-3 pt-1 text-xs text-[#FAF9F4]/70">
 
