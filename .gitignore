@@ -37,3 +37,12 @@ ml/models/**/*.joblib
 
 # Keep the MediaPipe hand landmark model
 !ml/models/mediapipe/hand_landmarker.task
+# Temporary backups and debugging files
+*.bak
+*.backup*
+*.before_*
+debug_live_*.jpg
+debug_live_*.npz
+
+# Experimental model files
+ml/experiments/*.joblib
