@@ -1,4 +1,4 @@
-import {
+﻿import {
   useState,
   useEffect,
   useCallback,
@@ -406,36 +406,11 @@ export function useRecognition({
           );
 
           /*
-           * -----------------------------
-           * STABILITY FILTER
-           * -----------------------------
+           * BACKEND STABILITY COMMIT
+           * Backend commits only after a stable sign.
            */
 
-          if (
-            stableLetterRef.current ===
-            letter
-          ) {
-            stableCountRef.current += 1;
-          } else {
-            stableLetterRef.current =
-              letter;
-
-            stableCountRef.current =
-              1;
-          }
-
-          /*
-           * Require 4 consecutive
-           * predictions before committing.
-           */
-          if (
-            stableCountRef.current >= 4 &&
-            lastCommittedRef.current !==
-              letter
-          ) {
-            lastCommittedRef.current =
-              letter;
-
+          if (message.committed === true) {
             setTranslationText(
               (previous) =>
                 `${previous}${letter}`

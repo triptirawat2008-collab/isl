@@ -47,6 +47,16 @@ TOTAL_FEATURES = 126
 NUM_HANDS = 2
 
 
+
+# ==========================================================
+# AUTOMATIC SIGN CAPTURE SETTINGS
+# ==========================================================
+
+SIGN_STABILITY_SECONDS = 0.40
+LANDMARK_STABILITY_THRESHOLD = 0.012
+LANDMARK_REARM_THRESHOLD = 0.035
+REARM_MOVEMENT_FRAMES = 2
+MIN_CAPTURE_CONFIDENCE = 0.0
 # ==========================================================
 # GLOBAL MODELS
 # ==========================================================
@@ -460,6 +470,148 @@ def predict_letter(features, selected_classifier=None):
 
 
 # ==========================================================
+# ==========================================================
+# AUTOMATIC SIGN STABILITY DETECTOR
+# ==========================================================
+
+def update_auto_capture(
+    state,
+    features,
+    detected_hand_count,
+    letter,
+    confidence
+):
+    now = time.monotonic()
+
+    # No hands: release and re-arm recognition.
+    if detected_hand_count == 0:
+        state["previous_features"] = None
+        state["previous_slots"] = ()
+        state["candidate_letter"] = None
+        state["stable_since"] = None
+        state["committed_features"] = None
+        state["committed_slots"] = ()
+        state["armed"] = True
+        return False
+
+    # Identify occupied hand slots.
+    active_slots = tuple(
+        index
+        for index in range(NUM_HANDS)
+        if np.linalg.norm(
+            features[
+                index * FEATURES_PER_HAND:
+                (index + 1) * FEATURES_PER_HAND
+            ]
+        ) > 1e-6
+    )
+
+    # Calculate movement between consecutive frames.
+    previous = state["previous_features"]
+    previous_slots = state["previous_slots"]
+
+    motion = None
+
+    if previous is not None and active_slots == previous_slots:
+        current_values = np.concatenate([
+            features[
+                i * FEATURES_PER_HAND:
+                (i + 1) * FEATURES_PER_HAND
+            ]
+            for i in active_slots
+        ])
+
+        previous_values = np.concatenate([
+            previous[
+                i * FEATURES_PER_HAND:
+                (i + 1) * FEATURES_PER_HAND
+            ]
+            for i in active_slots
+        ])
+
+        motion = float(np.mean(np.abs(
+            current_values - previous_values
+        )))
+
+    state["previous_features"] = features.copy()
+    state["previous_slots"] = active_slots
+
+    # Re-arm only after a meaningful change from the
+    # previously committed hand position.
+    if not state["armed"]:
+        committed = state["committed_features"]
+        committed_slots = state["committed_slots"]
+
+        if committed is None or active_slots != committed_slots:
+            state["armed"] = True
+        else:
+            current_values = np.concatenate([
+                features[
+                    i * FEATURES_PER_HAND:
+                    (i + 1) * FEATURES_PER_HAND
+                ]
+                for i in active_slots
+            ])
+
+            committed_values = np.concatenate([
+                committed[
+                    i * FEATURES_PER_HAND:
+                    (i + 1) * FEATURES_PER_HAND
+                ]
+                for i in active_slots
+            ])
+
+            displacement = float(np.mean(np.abs(
+                current_values - committed_values
+            )))
+
+            if displacement >= LANDMARK_REARM_THRESHOLD:
+                state["armed"] = True
+
+        if not state["armed"]:
+            return False
+
+        state["candidate_letter"] = None
+        state["stable_since"] = None
+
+    # Reject missing or low-confidence predictions.
+    if (
+        not letter
+        or confidence < MIN_CAPTURE_CONFIDENCE
+    ):
+        state["candidate_letter"] = None
+        state["stable_since"] = None
+        return False
+
+    # Start or reset the stability timer.
+    if (
+        state["candidate_letter"] != letter
+        or motion is None
+        or motion > LANDMARK_STABILITY_THRESHOLD
+    ):
+        state["candidate_letter"] = letter
+        state["stable_since"] = now
+        return False
+
+    if state["stable_since"] is None:
+        state["stable_since"] = now
+        return False
+
+    # Commit this sign exactly once.
+    if now - state["stable_since"] >= SIGN_STABILITY_SECONDS:
+        state["armed"] = False
+        state["committed_features"] = features.copy()
+        state["committed_slots"] = active_slots
+
+        print(
+            f"AUTO CAPTURE: {letter} "
+            f"({confidence:.2f})"
+        )
+
+        return True
+
+    return False
+
 # WEBSOCKET
 # ==========================================================
 
@@ -490,6 +642,16 @@ async def recognize_websocket(
 
     prediction_count = 0
 
+    # Automatic capture state for this WebSocket session.
+    capture_state = {
+        "previous_features": None,
+        "previous_slots": (),
+        "candidate_letter": None,
+        "stable_since": None,
+        "committed_features": None,
+        "committed_slots": (),
+        "armed": True,
+    }
     try:
 
         await websocket.send_json({
@@ -675,6 +837,14 @@ async def recognize_websocket(
                     detected_hand_count
                     == 0
                 ):
+                    update_auto_capture(
+                        capture_state,
+                        features,
+                        0,
+                        None,
+                        0.0
+                    )
+
 
                     await websocket.send_json({
                         "type": "prediction",
@@ -753,6 +923,15 @@ async def recognize_websocket(
                     normalized_classifier
                 )
 
+                committed = update_auto_capture(
+                    capture_state,
+                    features,
+                    detected_hand_count,
+                    normalized_letter,
+                    normalized_confidence
+                )
+
+
                 print(
                     f"NORMALIZED MODEL: "
                     f"{normalized_letter} "
@@ -810,16 +989,17 @@ async def recognize_websocket(
                     "type": "prediction",
 
                     "detected": True,
+                    "committed": committed,
 
-                    "letter": letter,
+                    "letter": normalized_letter,
 
                     "confidence": round(
-                        confidence,
+                        normalized_confidence,
                         4
                     ),
 
                     "top_predictions":
-                        top_predictions,
+                        normalized_top_predictions,
 
                     "hands": [],
 
@@ -938,3 +1118,6 @@ async def recognize_websocket(
             await websocket.close()
         except Exception:
             pass
+
+
+
